@@ -180,6 +180,10 @@ table.tbl .num { text-align: right; white-space: nowrap; font-variant-numeric: t
 .tbl.prep .warnrow td:first-child { color: var(--warn); font-weight: 700; }
 .prepx { padding: 4px 0; border-bottom: 1px solid var(--line); }
 details.fold summary { cursor: pointer; }
+.sysb { display: inline-flex; align-items: baseline; gap: 6px; color: #fff; font-weight: 800; font-size: 13px; padding: 3px 10px; border-radius: 6px; letter-spacing: .02em; }
+.sysb small { font-size: 10px; font-weight: 600; opacity: .9; }
+.sysb.big { font-size: 17px; padding: 6px 14px; }
+.sysb.big small { font-size: 11px; }
 .demo { background: var(--warn-soft); color: var(--warn); font-size: 12px; text-align: center; padding: 4px; }
 </style>
 </head>
@@ -226,6 +230,19 @@ var K_PASS = 'ope-pass', K_NAME = 'ope-name', K_AGREE = 'ope-agreed-v1';
 
 /* インプラントシステム（増えたらここに追加） */
 var IMPLANT_SYSTEMS = ['デンツプライシロナ PrimeTaper', 'DIO', 'ノーベルバイオケア NobelActive'];
+/* システムごとの色（ひと目で分かるように）。ロゴは商標のため使わず、色と名前で区別する */
+var SYS_STYLE = {
+  'デンツプライシロナ PrimeTaper': { name: 'PrimeTaper', maker: 'デンツプライシロナ', color: '#1f5fbf' },
+  'ノーベルバイオケア NobelActive': { name: 'NobelActive', maker: 'ノーベルバイオケア', color: '#c62828' },
+  'DIO': { name: 'DIO', maker: 'DIO', color: '#2e7d32' }
+};
+function sysStyle(sys) { return SYS_STYLE[sys] || { name: sys, maker: '', color: '#5f6b7a' }; }
+function sysBadge(sys, big) {
+  if (!sys) return '';
+  var st = sysStyle(sys);
+  return '<span class="sysb' + (big ? ' big' : '') + '" style="background:' + st.color + '">' + esc(st.name) +
+    (st.maker && st.maker !== st.name ? '<small>' + esc(st.maker) + '</small>' : '') + '</span>';
+}
 var CAPS = { '': '未定', ha: 'ヒーリングアバットメント', cs: 'カバースクリュー' };
 var HA_HEIGHTS = ['1mm', '1.5mm', '2mm', '2.5mm', '3mm', '4mm', '5mm', '6mm', '7mm'];
 /* メス刃（院内で使っているもの。増えたらここに追加） */
@@ -783,11 +800,12 @@ function caseRow(c) {
   var badge = c.status === 'done'
     ? (fbn ? '<span class="badge ok">振り返り ' + fbn + '件</span>' : '<span class="badge warn">振り返り待ち</span>')
     : '<span class="badge ' + ((c.confirmedBy || []).length ? 'ok' : '') + '">確認 ' + (c.confirmedBy || []).length + '人</span>';
-  return '<button class="card list-item" data-a="go" data-r="case" data-id="' + c.id + '">' +
+  return '<button class="card list-item" data-a="go" data-r="case" data-id="' + c.id + '"' + (c.system ? ' style="border-left:6px solid ' + sysStyle(c.system).color + '"' : '') + '>' +
+    (c.system ? '<div style="margin-bottom:4px">' + sysBadge(c.system) + '</div>' : '') +
     '<div class="row"><div class="grow"><div class="who">' + esc(who(c)) + '</div>' +
     '<div class="title">' + esc(c.procedureName || procName(tplsOf(c))) + '</div>' +
     (c.difficulty ? '<div style="margin:2px 0">' + diffBadge(c) + '</div>' : '') +
-    '<div class="muted">' + fmtDate(c.date) + ' ' + esc(c.time || '') + '　' + esc(c.site || '') + (c.system ? '　' + esc(c.system) : '') + (c.sedation === 'iv' ? '　鎮静' : '') + ((c.care || []).length ? '　🤝' + c.care.length : '') + '' + '</div></div>' + badge + '</div></button>';
+    '<div class="muted">' + fmtDate(c.date) + ' ' + esc(c.time || '') + '　' + esc(c.site || '') + '' + (c.sedation === 'iv' ? '　鎮静' : '') + ((c.care || []).length ? '　🤝' + c.care.length : '') + '' + '</div></div>' + badge + '</div></button>';
 }
 function viewCases() {
   var cs = state.data.cases.slice();
@@ -979,7 +997,7 @@ function prepTable(c) {
   if (c.site) row('部位', esc(c.site));
   if (c.system) {
     var sz = lines(c.implantSizes);
-    row('インプラント', '<b>' + esc(c.system) + '</b>' + (sz.length ? '　' + esc(sz.join('、')) : '') + (implantN(c) ? '　' + implantN(c) + '本' : '') +
+    row('インプラント', sysBadge(c.system, true) + '<br>' + (sz.length ? '　' + esc(sz.join('、')) : '') + (implantN(c) ? '　' + implantN(c) + '本' : '') +
       '<div class="muted">前後のサイズとサージカルキットも用意</div>');
     row('HA／カバースクリュー', esc(capText(c) || '未定'), !c.cap);
     row('ドライバー', '<div class="chips">' + Object.keys(DRIVERS).map(function (k) { return chip('qdriver', c.id, k, (c.driver || 'both') === k, DRIVERS[k]); }).join('') + '</div>');
@@ -1021,6 +1039,7 @@ function viewCase(id) {
   h += '<div class="card"><div class="who">' + esc(who(c)) + '</div><div class="muted">' + fmtDate(c.date) + ' ' + esc(c.time || '') + '</div>' +
     '<div class="title" style="font-size:18px;font-weight:800">' + esc(c.procedureName || procName(ts)) + '</div>' +
     (c.site ? '<div>' + esc(c.site) + '</div>' : '') +
+    (c.system ? '<div style="margin-top:8px">' + sysBadge(c.system, true) + '</div>' : '') +
     (c.unitFlow ? '<div class="row wrap" style="margin-top:6px;gap:6px"><span class="badge gray">' + esc(UNITS[c.unitFlow]) + '</span></div>' : '') +
     (c.detail ? '<div class="muted">' + esc(c.detail) + '</div>' : '') +
     '<h3>役割</h3><div class="small">術者：' + esc(roles.surgeon || '—') + '　アシスト：' + esc(roles.assist || '—') + '　外回り：' + esc(roles.circ || '—') + '</div>' +
