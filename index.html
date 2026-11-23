@@ -236,6 +236,28 @@ var SYS_STYLE = {
   'ノーベルバイオケア NobelActive': { name: 'NobelActive', maker: 'ノーベルバイオケア', color: '#c62828' },
   'DIO': { name: 'DIO', maker: 'DIO', color: '#2e7d32' }
 };
+/* 発注状況（インプラント体・ヒーリングアバットメント） */
+var ORDER = { todo: '未発注', ordered: '発注済み', arrived: '届いた', stock: '在庫で対応' };
+function orderOf(c, k) { return (c.orders || {})[k] || 'todo'; }
+function needsHaOrder(c) { return c.system && c.cap === 'ha'; }
+function orderBadge(c, k, label) {
+  var v = orderOf(c, k);
+  return '<span class="badge ' + (v === 'todo' ? 'warn' : v === 'ordered' ? 'gray' : 'ok') + '">' + label + '：' + ORDER[v] + '</span>';
+}
+function orderBadges(c) {
+  if (c.status === 'done' || !c.system) return '';
+  return '<div class="row wrap" style="gap:4px;margin:4px 0">' + orderBadge(c, 'fixture', 'インプラント体') + (needsHaOrder(c) ? orderBadge(c, 'ha', 'HA') : '') + '</div>';
+}
+function orderTodo(c) {
+  if (c.status === 'done' || !c.system) return false;
+  return orderOf(c, 'fixture') === 'todo' || (needsHaOrder(c) && orderOf(c, 'ha') === 'todo');
+}
+function orderChips(c, k) {
+  var by = (c.ordersBy || {})[k];
+  return '<div class="chips" style="margin-top:6px">' + Object.keys(ORDER).map(function (v) {
+    return chip('qorder', c.id, v, orderOf(c, k) === v, ORDER[v]).replace('data-a="qorder"', 'data-a="qorder" data-k="' + k + '"');
+  }).join('') + '</div>' + (by ? '<div class="muted">' + esc(by.by) + '　' + fmtTs(by.at) + '</div>' : '');
+}
 function sysStyle(sys) { return SYS_STYLE[sys] || { name: sys, maker: '', color: '#5f6b7a' }; }
 function sysBadge(sys, big) {
   if (!sys) return '';
@@ -486,7 +508,7 @@ function sampleDB() {
   cases[0].site = '#36 1本'; cases[0].notes = '嘔吐反射が強め。バキュームは浅めに';
   sCheck(cases[0], 6);
   cases[0].times = {};
-  cases[0].unitFlow = 'u32'; cases[2].unitFlow = 'u32';
+  cases[0].unitFlow = 'u32'; cases[0].cap = 'ha'; cases[0].haHeight = '3mm'; cases[0].orders = { fixture: 'ordered' }; cases[2].unitFlow = 'u32';
   cases[1].sedation = 'iv'; cases[1].anesthetist = '〇〇先生'; cases[1].unitFlow = 'u2';
   cases[3].unitFlow = 'u32';
   [0, 1].forEach(function (i) { var c = cases[i]; c.items = sItems(c); c.managed = c.items.slice(); });
@@ -514,11 +536,11 @@ function sampleDB() {
 }
 function demoLoad() {
   if (demoDB) return demoDB;
-  try { demoDB = JSON.parse(LS.get('ope-demo-db-v8') || 'null'); } catch (e) { demoDB = null; }
+  try { demoDB = JSON.parse(LS.get('ope-demo-db-v9') || 'null'); } catch (e) { demoDB = null; }
   if (!demoDB) demoDB = sampleDB();
   return demoDB;
 }
-function demoSave() { LS.set('ope-demo-db-v8', JSON.stringify(demoDB)); }
+function demoSave() { LS.set('ope-demo-db-v9', JSON.stringify(demoDB)); }
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
 function demoApi(pass, op, p) {
@@ -805,6 +827,7 @@ function caseRow(c) {
     '<div class="row"><div class="grow"><div class="who">' + esc(who(c)) + '</div>' +
     '<div class="title">' + esc(c.procedureName || procName(tplsOf(c))) + '</div>' +
     (c.difficulty ? '<div style="margin:2px 0">' + diffBadge(c) + '</div>' : '') +
+    orderBadges(c) +
     '<div class="muted">' + fmtDate(c.date) + ' ' + esc(c.time || '') + '　' + esc(c.site || '') + '' + (c.sedation === 'iv' ? '　鎮静' : '') + ((c.care || []).length ? '　🤝' + c.care.length : '') + '' + '</div></div>' + badge + '</div></button>';
 }
 function viewCases() {
@@ -812,7 +835,9 @@ function viewCases() {
   var banner = a2hsBanner();
   var up = cs.filter(function (c) { return c.status !== 'done'; }).sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
   var done = cs.filter(function (c) { return c.status === 'done'; }).sort(function (a, b) { return (b.date + b.time).localeCompare(a.date + a.time); });
-  return banner + '<button class="btn primary block" data-a="go" data-r="caseForm">＋ 新しい症例を登録</button>' +
+  var todoN = up.filter(orderTodo).length;
+  return banner + (todoN ? '<div class="notice">📦 インプラント体・ヒーリングアバットメントが未発注の症例が <b>' + todoN + '件</b> あります</div>' : '') +
+    '<button class="btn primary block" data-a="go" data-r="caseForm">＋ 新しい症例を登録</button>' +
     '<div class="sectionhead"><h2>これからのオペ（' + up.length + '）</h2></div>' +
     (up.length ? up.map(caseRow).join('') : '<p class="muted">予定はありません</p>') +
     '<div class="sectionhead"><h2>終わったオペ</h2></div>' +
@@ -998,8 +1023,8 @@ function prepTable(c) {
   if (c.system) {
     var sz = lines(c.implantSizes);
     row('インプラント', sysBadge(c.system, true) + '<br>' + (sz.length ? '　' + esc(sz.join('、')) : '') + (implantN(c) ? '　' + implantN(c) + '本' : '') +
-      '<div class="muted">前後のサイズとサージカルキットも用意</div>');
-    row('HA／カバースクリュー', esc(capText(c) || '未定'), !c.cap);
+      '<div class="muted">前後のサイズとサージカルキットも用意</div>' + '<div class="qpl" style="margin-top:8px">発注</div>' + orderChips(c, 'fixture'), orderOf(c, 'fixture') === 'todo');
+    row('HA／カバースクリュー', esc(capText(c) || '未定') + (needsHaOrder(c) ? '<div class="qpl" style="margin-top:8px">発注</div>' + orderChips(c, 'ha') : ''), !c.cap || (needsHaOrder(c) && orderOf(c, 'ha') === 'todo'));
     row('ドライバー', '<div class="chips">' + Object.keys(DRIVERS).map(function (k) { return chip('qdriver', c.id, k, (c.driver || 'both') === k, DRIVERS[k]); }).join('') + '</div>');
     row('ステント', c.guide && c.guide !== 'none' ? esc(GUIDES[c.guide]) + '<div class="muted">試適済みか確認</div>' : 'なし');
   }
@@ -1510,6 +1535,12 @@ document.addEventListener('click', function (e) {
     var d = new Date(), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
     var tf = {}; tf[el.getAttribute('data-k')] = hm;
     run('patch', { kind: 'cases', id: id, fields: { times: tf } }).then(function (c2) { upsert('cases', c2); render(); toast(hm + ' を記録しました'); });
+  }
+  else if (a === 'qorder') {
+    var ok = el.getAttribute('data-k'), ov = el.getAttribute('data-v'), of = { orders: {}, ordersBy: {} };
+    of.orders[ok] = ov; of.ordersBy[ok] = { by: state.name, at: new Date().toISOString() };
+    el.disabled = true;
+    run('patch', { kind: 'cases', id: id, fields: of }).then(function (x) { upsert('cases', x); render(); toast(ORDER[ov] + 'にしました'); }, function () { render(); });
   }
   else if (a === 'qblade' || a === 'qholder' || a === 'qdriver' || a === 'qadson') {
     var cq = clone(byId('cases', id)), val = el.getAttribute('data-v');
