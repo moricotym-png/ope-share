@@ -248,6 +248,22 @@ function orderBadges(c) {
   if (c.status === 'done' || !c.system) return '';
   return '<div class="row wrap" style="gap:4px;margin:4px 0">' + orderBadge(c, 'fixture', 'インプラント体') + (needsHaOrder(c) ? orderBadge(c, 'ha', 'HA') : '') + '</div>';
 }
+function myPendingFb() {
+  var me = String(state.name || '').trim(); if (!me) return [];
+  var since = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
+  return state.data.cases.filter(function (c) {
+    if (c.status !== 'done' || (c.date || '') < since) return false;
+    var r = c.roles || {};
+    var inIt = [r.surgeon, r.assist, r.circ].some(function (n) { return String(n || '').trim() === me; });
+    return inIt && !state.data.feedback.some(function (f) { return f.caseId === c.id && f.author === me; });
+  }).sort(function (a, b) { return (b.date + b.time).localeCompare(a.date + a.time); });
+}
+function myPendingNotice() {
+  var ps = myPendingFb(); if (!ps.length) return '';
+  var late = new Date().getHours() * 60 + new Date().getMinutes() >= 18 * 60 + 30;
+  return '<div class="notice"' + (late ? ' style="border:2px solid var(--warn)"' : '') + '>📝 <b>' + esc(state.name) + 'さん</b>の振り返りがまだのオペが <b>' + ps.length + '件</b> あります' +
+    ps.slice(0, 3).map(function (c) { return '<div><button class="btn link small" style="padding:2px 0" data-a="go" data-r="case" data-id="' + c.id + '">' + fmtDate(c.date) + ' ' + esc(who(c)) + ' ›</button></div>'; }).join('') + '</div>';
+}
 function orderTodo(c) {
   if (c.status === 'done' || !c.system) return false;
   return orderOf(c, 'fixture') === 'todo' || (needsHaOrder(c) && orderOf(c, 'ha') === 'todo');
@@ -836,7 +852,7 @@ function viewCases() {
   var up = cs.filter(function (c) { return c.status !== 'done'; }).sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
   var done = cs.filter(function (c) { return c.status === 'done'; }).sort(function (a, b) { return (b.date + b.time).localeCompare(a.date + a.time); });
   var todoN = up.filter(orderTodo).length;
-  return banner + (todoN ? '<div class="notice">📦 インプラント体・ヒーリングアバットメントが未発注の症例が <b>' + todoN + '件</b> あります</div>' : '') +
+  return banner + myPendingNotice() + (todoN ? '<div class="notice">📦 インプラント体・ヒーリングアバットメントが未発注の症例が <b>' + todoN + '件</b> あります</div>' : '') +
     '<button class="btn primary block" data-a="go" data-r="caseForm">＋ 新しい症例を登録</button>' +
     '<div class="sectionhead"><h2>これからのオペ（' + up.length + '）</h2></div>' +
     (up.length ? up.map(caseRow).join('') : '<p class="muted">予定はありません</p>') +
@@ -1400,6 +1416,17 @@ function viewStats() {
     return [pn, rows.length + '件', fmtMin(avg('net', rows)), fmtMin(avg('total', rows))];
   }).filter(function (r) { return r[2] !== '—' || r[3] !== '—'; });
   if (procTime.length) h += '<div class="card"><h2>処置の組み合わせ別の平均時間</h2>' + tableHtml(['処置', '件数', '正味', '全体'], procTime) + '</div>';
+  var sysTime = [['全体', function () { return true; }]].concat(IMPLANT_SYSTEMS.map(function (sy) {
+    return [sysStyle(sy).name, function (c) { return c.system === sy; }];
+  })).map(function (g) {
+    var rows = timed.filter(function (r) { return g[1](r.c); });
+    var full2 = rows.filter(function (r) { return r.d.total != null && r.d.net != null; });
+    var ratio2 = full2.length ? Math.round(full2.reduce(function (a, r) { return a + r.d.net; }, 0) / full2.reduce(function (a, r) { return a + r.d.total; }, 0) * 100) + '%' : '—';
+    return [g[0], rows.length + '件', fmtMin(avg('wait', rows)), fmtMin(avg('pre', rows)), fmtMin(avg('net', rows)), fmtMin(avg('total', rows)), ratio2];
+  }).filter(function (r, i) { return i === 0 || r[1] !== '0件'; });
+  h += '<div class="card"><h2>メーカー別の時間（平均）</h2><div style="overflow-x:auto">' +
+    tableHtml(['', '件数', '入室→クリーニング', '前処置', '正味', '全体', '正味の割合'], sysTime) +
+    '</div><div class="muted" style="margin-top:6px">前処置＝クリーニング・麻酔（→ 手術開始）。インプラントのない処置は「全体」にだけ入ります</div></div>';
   var diffRows = ['1', '2', '3', ''].map(function (k) {
     var rows = timed.filter(function (r) { return (r.c.difficulty || '') === k; });
     var ids = rows.map(function (r) { return r.c.id; });
